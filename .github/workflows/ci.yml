@@ -1,0 +1,172 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions: {}
+
+jobs:
+  # pre-commit is the lint contract: the same hooks as a local commit, run once here.
+  lint:
+    name: Lint (pre-commit)
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history for the gitleaks history scan.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read Terraform version
+        id: tfversion
+        run: echo "version=$(tr -d '[:space:]' < .terraform-version)" >> "$GITHUB_OUTPUT"
+
+      # terraform_fmt shells out to terraform.
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.tfversion.outputs.version }}
+          terraform_wrapper: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.9"
+          enable-cache: false
+
+      - name: Cache pre-commit environments
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+
+      # ubuntu-slim ships shellcheck (runner-images ubuntu-slim readme), so the actionlint hook checks run: scripts.
+      # pre-commit fails when a fixer rewrites a file; --show-diff-on-failure prints that diff.
+      - name: pre-commit
+        env:
+          UV_EXCLUDE_NEWER: 14 days
+        run: uvx --no-build pre-commit@4.7.0 run --all-files --show-diff-on-failure --color=always
+
+      # The gitleaks hook scans staged changes only, which is nothing under --all-files.
+      - name: gitleaks (git history)
+        env:
+          UV_EXCLUDE_NEWER: 14 days
+        run: uvx --no-build pre-commit@4.7.0 run --hook-stage manual gitleaks-history --all-files --color=always
+
+  validate:
+    name: Validate and test
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      TF_IN_AUTOMATION: "1"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read Terraform version
+        id: tfversion
+        run: echo "version=$(tr -d '[:space:]' < .terraform-version)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.tfversion.outputs.version }}
+          terraform_wrapper: false
+
+      # The committed .terraform.lock.hcl pins the provider; readonly fails if it would change.
+      # No provider cache: three inits of one ~30 MB provider are not worth a cache to key and expire.
+      - name: Terraform init
+        run: terraform init -backend=false -input=false -lockfile=readonly
+
+      - name: Terraform validate
+        run: terraform validate
+
+      - name: Terraform test
+        run: terraform test
+
+      - name: Validate examples
+        run: |
+          set -euo pipefail
+          for d in examples/*/; do
+            echo "::group::${d}"
+            terraform -chdir="${d}" init -backend=false -input=false -lockfile=readonly
+            terraform -chdir="${d}" validate
+            echo "::endgroup::"
+          done
+
+  tflint:
+    name: TFLint
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up TFLint
+        uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+
+      # The token only lifts GitHub API rate limits when tflint downloads plugins.
+      - name: Initialise TFLint plugins
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
+
+      - name: TFLint
+        run: tflint --recursive --config "$GITHUB_WORKSPACE/.tflint.hcl" --format compact
+
+  # trivy-action is a composite action that installs the trivy binary: no Docker needed.
+  security:
+    name: Security (Trivy config)
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write # upload the Trivy SARIF to code scanning
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Without limit-severities-for-sarif the action unsets TRIVY_SEVERITY for sarif output,
+      # so exit-code 1 would fail on LOW findings too.
+      - name: Trivy config scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          format: sarif
+          output: trivy-results.sarif
+          limit-severities-for-sarif: true
+          cache-dir: ${{ runner.temp }}/trivy-cache
+
+      # Fork PRs get a read-only token: security-events: write is not granted to them.
+      - name: Upload Trivy results to GitHub Security
+        if: ${{ !cancelled() && github.event.pull_request.head.repo.fork != true && hashFiles('trivy-results.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          sarif_file: trivy-results.sarif

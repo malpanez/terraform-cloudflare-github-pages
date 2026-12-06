@@ -4,7 +4,6 @@
 *.tfvars
 !terraform.tfvars.example
 .terraform/
-.terraform.lock.hcl
 crash.log
 override.tf
 override.tf.json
@@ -23,3 +22,12 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+
+# Plans and plugin cache
+tfplan
+*.tfplan
+.terraform.tfstate.lock.info
+.terraform.d/
+
+# devcontainer pre-commit home and trivy cache
+.cache/
