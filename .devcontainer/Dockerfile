@@ -37,19 +37,32 @@ RUN apt-get update \
 
 RUN set -eux; \
     case "${TARGETARCH}" in \
-      amd64) ARCH=amd64; TF_SHA="${TERRAFORM_SHA256_AMD64}"; TFL_SHA="${TFLINT_SHA256_AMD64}"; SOPS_SHA="${SOPS_SHA256_AMD64}"; AGE_SHA="${AGE_SHA256_AMD64}" ;; \
-      arm64) ARCH=arm64; TF_SHA="${TERRAFORM_SHA256_ARM64}"; TFL_SHA="${TFLINT_SHA256_ARM64}"; SOPS_SHA="${SOPS_SHA256_ARM64}"; AGE_SHA="${AGE_SHA256_ARM64}" ;; \
+      amd64) \
+        ARCH=amd64; \
+        TF_SHA="${TERRAFORM_SHA256_AMD64}"; \
+        TFL_SHA="${TFLINT_SHA256_AMD64}"; \
+        SOPS_SHA="${SOPS_SHA256_AMD64}"; \
+        AGE_SHA="${AGE_SHA256_AMD64}" ;; \
+      arm64) \
+        ARCH=arm64; \
+        TF_SHA="${TERRAFORM_SHA256_ARM64}"; \
+        TFL_SHA="${TFLINT_SHA256_ARM64}"; \
+        SOPS_SHA="${SOPS_SHA256_ARM64}"; \
+        AGE_SHA="${AGE_SHA256_ARM64}" ;; \
       *) echo "Unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
-    CURL="curl --proto =https --tlsv1.2 -fsSL --retry 5 --retry-delay 2 --retry-max-time 120"; \
+    fetch() { curl --proto =https --tlsv1.2 -fsSL --retry 5 --retry-delay 2 --retry-max-time 120 "$@"; }; \
     mkdir -p /tmp/bin /tmp/dl; \
-    ${CURL} -o /tmp/dl/terraform.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_${ARCH}.zip"; \
+    fetch -o /tmp/dl/terraform.zip \
+      "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_${ARCH}.zip"; \
     echo "${TF_SHA}  /tmp/dl/terraform.zip" | sha256sum -c -; \
     unzip -d /tmp/bin /tmp/dl/terraform.zip terraform; \
-    ${CURL} -o /tmp/dl/tflint.zip "https://github.com/terraform-linters/tflint/releases/download/v${TFLINT_VERSION}/tflint_linux_${ARCH}.zip"; \
+    fetch -o /tmp/dl/tflint.zip \
+      "https://github.com/terraform-linters/tflint/releases/download/v${TFLINT_VERSION}/tflint_linux_${ARCH}.zip"; \
     echo "${TFL_SHA}  /tmp/dl/tflint.zip" | sha256sum -c -; \
     unzip -d /tmp/bin /tmp/dl/tflint.zip tflint; \
-    ${CURL} -o /tmp/bin/sops "https://github.com/getsops/sops/releases/download/v${SOPS_VERSION}/sops-v${SOPS_VERSION}.linux.${ARCH}"; \
+    fetch -o /tmp/bin/sops \
+      "https://github.com/getsops/sops/releases/download/v${SOPS_VERSION}/sops-v${SOPS_VERSION}.linux.${ARCH}"; \
     echo "${SOPS_SHA}  /tmp/bin/sops" | sha256sum -c -; \
     chmod 0755 /tmp/bin/sops; \
     /bin/bash /tmp/install_age.sh "${AGE_VERSION}" "${ARCH}" "${AGE_SHA}"
@@ -104,9 +117,9 @@ RUN groupadd --gid "${USER_GID}" "${USERNAME}" \
     && install -d -o "${USERNAME}" -g "${USERNAME}" "/home/${USERNAME}/.cache/uv" \
     && install -d -o "${USERNAME}" -g "${USERNAME}" "/home/${USERNAME}/.cache/pre-commit" \
     && install -d -o "${USERNAME}" -g "${USERNAME}" "${TF_PLUGIN_CACHE_DIR}" \
-    && install -d -o "${USERNAME}" -g "${USERNAME}" /usr/local/share/devcontainer-skel/terraform
+    && install -d -m 0755 /usr/local/share/devcontainer-skel/terraform
 
-COPY --chown=1000:1000 templates/pre-commit/terraform/.pre-commit-config.yaml /usr/local/share/devcontainer-skel/terraform/.pre-commit-config.yaml
+COPY --chmod=0644 templates/pre-commit/terraform/.pre-commit-config.yaml /usr/local/share/devcontainer-skel/terraform/.pre-commit-config.yaml
 COPY --chmod=0755 .devcontainer/scripts/ensure-precommit.sh /usr/local/bin/ensure-precommit
 
 ENV PATH="/home/${USERNAME}/.local/bin:${PATH}"

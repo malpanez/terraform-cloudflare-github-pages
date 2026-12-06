@@ -1,0 +1,2 @@
+# Fake 40-char test token in tests/plan_positive.tftest.hcl before the module stopped taking a token (removed in fix/module-hygiene).
+b8a20b29f3ad80599348c42f16e79327918eda19:tests/plan_positive.tftest.hcl:cloudflare-api-key:9
