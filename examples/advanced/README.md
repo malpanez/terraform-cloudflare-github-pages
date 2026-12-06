@@ -1,23 +1,17 @@
-# Advanced Example
+# Advanced example
 
-Full configuration with multiple subdomains, opinionated zone settings, and security headers. Great for small product suites or multi-project portfolios.
+- Apex and `www` on GitHub Pages
+- `blog` (CNAME to Hashnode) and `status` (unproxied A record, TTL 300)
+- TLS 1.3 minimum, HSTS with `include_subdomains` and `preload`, nosniff
+- Commented CAA and SRV records showing the `data` field
 
-## Features
-
-- Apex domain + `www` on GitHub Pages
-- `blog` on Hashnode (CNAME)
-- `status` on an external status page (A record)
-- HSTS preload, nosniff, and strict TLS 1.3 minimum
-- Overwrite-safe DNS entries
-
-## How to run
+Only enable `preload` once every subdomain serves HTTPS: removal from browser preload lists is slow.
 
 ```bash
 cd examples/advanced
 cp terraform.tfvars.example terraform.tfvars
-export CLOUDFLARE_API_TOKEN="cf_token_here"
+export CLOUDFLARE_API_TOKEN="..."
 terraform init
-terraform apply
+terraform plan -out=tfplan
+terraform apply tfplan
 ```
-
-Adjust the records to match your stack. Add or remove entries freely—Terraform keeps everything in sync.

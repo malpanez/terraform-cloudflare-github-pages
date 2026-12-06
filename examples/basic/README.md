@@ -1,19 +1,20 @@
-# Basic Example
+# Basic example
 
-Minimal configuration for a personal site hosted on GitHub Pages. Uses the defaults from the root module and only sets the required variables.
-
-## How to run
+GitHub Pages apex (4 A + 4 AAAA records) and a `www` CNAME, with the module's default zone settings.
+No HSTS (`zone_settings` is left at `null`).
 
 ```bash
 cd examples/basic
 cp terraform.tfvars.example terraform.tfvars
-export CLOUDFLARE_API_TOKEN="cf_token_here"
+export CLOUDFLARE_API_TOKEN="..."
 terraform init
-terraform apply
+terraform plan -out=tfplan
+terraform apply tfplan
 ```
 
 Variables:
-- `domain` – apex domain managed in Cloudflare.
-- `dns_records` – GitHub Pages A/AAAA records and a `www` CNAME.
 
-This example keeps `zone_settings = null`, so the defaults from the module apply automatically.
+- `domain`: apex domain managed in Cloudflare.
+- `dns_records`: A, AAAA and CNAME records (`content` is required in this example).
+
+The provider block is empty: the Cloudflare provider reads `CLOUDFLARE_API_TOKEN` from the environment.

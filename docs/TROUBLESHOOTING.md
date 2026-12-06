@@ -1,6 +1,6 @@
 # Troubleshooting Guide
 
-Hit a snag? Here are the most common issues (and fixes) when automating Cloudflare + GitHub Pages with Terraform. 🛠️
+Common issues when running this module for Cloudflare + GitHub Pages.
 
 ## DNS Issues
 
@@ -15,9 +15,14 @@ Hit a snag? Here are the most common issues (and fixes) when automating Cloudfla
 
 ### DNSSEC errors at registrar
 - **Symptom:** Registrar rejects DS records.
-- **Fix:** Confirm your registrar supports DNSSEC. Use the `digest`, `algorithm`, and `key_tag` from `terraform output dnssec_ds_records`. If they require upper-case hex or spaces, format accordingly.
+- **Fix:** Confirm your registrar supports DNSSEC. `terraform output dnssec_ds_records` prints the complete DS record as one string. Its fields are in this order: key tag, algorithm, digest type, digest. If the registrar asks for them in separate fields, split the string on spaces; if it wants upper-case hex, convert the digest.
 
 ## HTTPS / SSL Problems
+
+### HTTP 526 Invalid SSL certificate
+- **Symptom:** Cloudflare returns 526 for a proxied GitHub Pages site.
+- **Cause:** `ssl = "strict"` while GitHub serves its default `*.github.io` certificate (it cannot issue one for a proxied apex).
+- **Fix:** Use `ssl = "full"` (the module default). If Automatic SSL/TLS is enabled on the zone it can switch the mode back to strict; check **SSL/TLS → Overview**.
 
 ### Cloudflare pending certificate
 - **Symptom:** The edge certificate status sits at *Pending*.
@@ -43,7 +48,7 @@ Hit a snag? Here are the most common issues (and fixes) when automating Cloudfla
 
 ### `Error: record already exists`
 - **Cause:** DNS record already exists in Cloudflare outside Terraform.
-- **Fix:** Delete the manual record (or import it into state) before running Terraform. Provider v5 no longer supports `allow_overwrite`, so Terraform cannot automatically replace live records.
+- **Fix:** Delete the manual record or import it (`import` block, see the README) before running Terraform. Provider v5 no longer supports `allow_overwrite`, so Terraform cannot automatically replace live records.
 
 ### Terraform state drift
 - **Cause:** Manual changes in Cloudflare.
@@ -75,13 +80,13 @@ Hit a snag? Here are the most common issues (and fixes) when automating Cloudfla
 
 ## Still Stuck?
 
-1. Run `terraform plan` and copy the error output.
+1. Run `terraform plan` and copy the error output (remove anything sensitive).
 2. Gather logs/screenshots from Cloudflare or GitHub.
-3. Open an issue: [GitHub Issues](https://github.com/homelabforge/cloudflare-terraform-github-pages/issues).
+3. Open an issue: [GitHub Issues](https://github.com/malpanez/terraform-cloudflare-github-pages/issues).
 
 Include:
 - Terraform version (`terraform version`)
 - Cloudflare zone name (if you can share it)
 - Steps to reproduce
 
-Paid users get email support at [hello@homelabforge.dev](mailto:hello@homelabforge.dev). 💌
+Custom setups: [miguel@homelabforge.dev](mailto:miguel@homelabforge.dev).
