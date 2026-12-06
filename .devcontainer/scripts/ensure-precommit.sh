@@ -30,12 +30,11 @@ if [[ ! -f "${CONFIG_PATH}" && -f "${TEMPLATE_PATH}" ]]; then
 fi
 
 export PATH="${HOME}/.local/bin:${PATH}"
-export PRE_COMMIT_HOME="${PRE_COMMIT_HOME:-${WORKSPACE_DIR}/.cache/pre-commit}"
+export PRE_COMMIT_HOME="${PRE_COMMIT_HOME:-${HOME}/.cache/pre-commit}"
 mkdir -p "${PRE_COMMIT_HOME}"
 
 # Ensure pre-commit is installed via uv toolchain (idempotent).
-uv tool install pre-commit >/dev/null 2>&1
+uv tool install "pre-commit==${PRE_COMMIT_VERSION:?PRE_COMMIT_VERSION is not set}" >/dev/null 2>&1
 
 cd "${WORKSPACE_DIR}"
-uvx pre-commit install -f
-uvx pre-commit autoupdate || true
+pre-commit install -f

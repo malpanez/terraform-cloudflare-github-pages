@@ -1,18 +1,14 @@
 {
   "name": "Terraform Dev Container (malpanez)",
   "build": {
-    "dockerfile": ".devcontainer/Dockerfile",
-    "context": "."
+    "dockerfile": "Dockerfile",
+    "context": ".."
   },
-  "features": {
-    "ghcr.io/devcontainers/features/git:1": {},
-    "ghcr.io/devcontainers/features/github-cli:1": {}
-  },
+  "init": true,
   "customizations": {
     "vscode": {
       "extensions": [
         "hashicorp.terraform",
-        "gruntwork.terragrunt",
         "tamasfe.even-better-toml",
         "eamodio.gitlens"
       ],
@@ -29,14 +25,14 @@
     }
   },
   "mounts": [
-    "source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind",
     "source=uv-cache,target=/home/vscode/.cache/uv,type=volume",
-    "source=${localWorkspaceFolder}/.terraform.d/plugin-cache,target=/workspaces/.terraform.d/plugin-cache,type=bind"
+    "source=pre-commit-cache,target=/home/vscode/.cache/pre-commit,type=volume",
+    "source=tf-plugin-cache,target=/home/vscode/.terraform.d/plugin-cache,type=volume"
   ],
   "remoteEnv": {
-    "TF_PLUGIN_CACHE_DIR": "/workspaces/.terraform.d/plugin-cache",
+    "TF_PLUGIN_CACHE_DIR": "/home/vscode/.terraform.d/plugin-cache",
     "UV_CACHE_DIR": "/home/vscode/.cache/uv",
-    "PRE_COMMIT_HOME": "/workspace/.cache/pre-commit",
+    "PRE_COMMIT_HOME": "/home/vscode/.cache/pre-commit",
     "TF_IN_AUTOMATION": "1",
     "SOPS_AGE_KEY_FILE": "/workspace/.secrets/age.key"
   },
