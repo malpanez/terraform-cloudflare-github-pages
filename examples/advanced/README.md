@@ -7,6 +7,13 @@
 
 Only enable `preload` once every subdomain serves HTTPS: removal from browser preload lists is slow.
 
+## Rulesets
+
+This example enables the baseline security headers (no CSP), a www→apex 301, and a cache bypass for `/sw.js`.
+Enabling them needs the token permissions Transform Rules Edit, Cache Rules Edit and Single Redirect Edit.
+The apply fails with error 20217 if the zone already has rulesets in those phases (see the main README
+[Rulesets](../../README.md#rulesets) section).
+
 ```bash
 cd examples/advanced
 cp terraform.tfvars.example terraform.tfvars

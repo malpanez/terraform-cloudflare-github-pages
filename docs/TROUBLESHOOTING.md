@@ -42,6 +42,21 @@ Common issues when running this module for Cloudflare + GitHub Pages.
 - **Cause:** API token missing permissions.
 - **Fix:** Recreate the token with `Zone.DNS (Edit)`, `Zone.Zone Settings (Edit)`, `Zone.Zone (Read)`. Update your environment variable.
 
+### 403 when creating a ruleset
+- **Symptom:** Apply fails with 403 on `cloudflare_ruleset.security_headers`, `.cache` or `.redirect`.
+- **Cause:** The token lacks the permission for that feature.
+- **Fix:** Add `Transform Rules Edit` (`security_headers`), `Cache Rules Edit` (`cache_rules`) or `Single Redirect Edit` (`canonical_redirect`) to the token, scoped to the zone. Only enabled features need them.
+
+### Error 20217 when creating a ruleset
+- **Symptom:** Create fails with API error 20217 on a `cloudflare_ruleset` resource.
+- **Cause:** The zone already has an entry-point ruleset in that phase, even one emptied in the dashboard. The module owns the entry point of each enabled phase.
+- **Fix:** List them with `GET /zones/$ZONE_ID/rulesets`, then delete the old one via the API, or import it with `terraform import` using `zones/<zone_id>/<ruleset_id>` (the plan still replaces it if the name differs). If you need your own rules in that phase, leave the feature `null`.
+
+### ERR_TOO_MANY_REDIRECTS after enabling canonical_redirect
+- **Symptom:** The browser reports `ERR_TOO_MANY_REDIRECTS` (or `curl -IL` loops) on the apex or `www` once `canonical_redirect` is set.
+- **Cause:** The direction is the opposite of the GitHub Pages custom domain. GitHub Pages redirects `www` to the apex when the custom domain is the apex, and the apex to `www` when it is `www`; the Cloudflare rule then sends the request back.
+- **Fix:** Match the direction to **Settings → Pages → Custom domain**: apex custom domain, `canonical_redirect = "www_to_apex"`; `www` custom domain, `"apex_to_www"`. Alternatively change the Pages custom domain, or set `canonical_redirect = null`.
+
 ### `Error 404: zone not found`
 - **Cause:** The domain is not in your Cloudflare account or you selected the wrong account.
 - **Fix:** Double-check `var.domain`, ensure the zone is active in the dashboard, and confirm your token is scoped to the right zone.
@@ -58,6 +73,11 @@ Common issues when running this module for Cloudflare + GitHub Pages.
 
 ### Site loads slowly on first visit
 - **Fix:** Enable GitHub Pages' native build optimizations (minify CSS/JS) or serve pre-compressed assets. Cloudflare caches static files but cannot optimize bulky bundles.
+
+### Stale HTML after deploy
+- **Symptom:** The page renders unstyled or with missing assets after a deploy.
+- **Cause:** With `cache_rules.html` enabled, Cloudflare serves cached HTML that references hashed assets the deploy deleted.
+- **Fix:** Purge the Cloudflare cache on every deploy, from the pipeline or under **Caching → Configuration → Purge Cache**.
 
 ### Assets not updating after deploy
 - **Fix:** GitHub Pages may cache aggressively. Append a version hash to asset filenames or query strings. You can also purge Cloudflare cache via dashboard (under **Caching → Configuration → Purge Cache**).
