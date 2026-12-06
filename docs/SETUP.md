@@ -6,7 +6,7 @@ From an active Cloudflare zone to DNS, TLS settings and DNSSEC managed by Terraf
 
 - A Cloudflare account with the domain added and its nameservers pointing at Cloudflare (status *Active*).
 - A GitHub Pages site (or another static host).
-- Terraform >= 1.3 (>= 1.7 to run `terraform test`), or the dev container in this repository.
+- Terraform >= 1.9, or the dev container in this repository.
 
 ```bash
 terraform -version
@@ -26,6 +26,7 @@ cd terraform-cloudflare-github-pages
    - `Zone → Zone → Read`
    - `Zone → Zone Settings → Edit`
    - `Zone → DNS → Edit`
+   - Only for the features you enable: `Transform Rules Edit` (`security_headers`), `Cache Rules Edit` (`cache_rules`), `Single Redirect Edit` (`canonical_redirect`)
 3. **Zone Resources**: Include → Specific zone → your domain.
 4. Create the token and export it in the shell that runs Terraform:
 
@@ -64,7 +65,7 @@ Terraform downloads `cloudflare/cloudflare` 5.x.
 
 Provider v5 has no `allow_overwrite`: creating a record that already exists fails. If the zone already
 has the records, import them before the first apply. Add an `import` block to the example's `main.tf`
-for each one (Terraform >= 1.5):
+for each one (import blocks need Terraform >= 1.5; this module requires >= 1.9):
 
 ```hcl
 import {

@@ -26,7 +26,7 @@ Both are supported. The Terraform example assumes a user site because that is th
 
 Still under **Settings → Pages**:
 
-1. Enter your apex domain (e.g., `example.com`) in **Custom domain**.
+1. Enter your apex domain (e.g., `example.com`) in **Custom domain**. This choice sets the direction of `canonical_redirect`: GitHub Pages redirects `www` to the apex when the custom domain is the apex, and the apex to `www` when it is `www`. With an apex custom domain use `canonical_redirect = "www_to_apex"`; with `www.example.com` use `"apex_to_www"`. The opposite direction loops forever (`ERR_TOO_MANY_REDIRECTS`).
 2. Click **Save**.
 3. GitHub will issue a DNS check. Ignore it for now—we are about to create the DNS records with Terraform.
 
@@ -60,7 +60,7 @@ terraform plan -out=tfplan
 terraform apply tfplan
 ```
 
-Proxied records route every request through Cloudflare before it reaches GitHub Pages.
+Proxied records route every request through Cloudflare before it reaches GitHub Pages. The optional rulesets (`security_headers`, `cache_rules`, `canonical_redirect`) act only on proxied records.
 
 ## 5. Verify Everything
 
@@ -82,7 +82,7 @@ Proxied records resolve to Cloudflare IPs; unproxied ones to GitHub's IPs or `yo
 
 ### Redirects
 
-- GitHub redirects between `www` and the apex when both are configured for Pages. The module creates no redirect rules.
+- GitHub redirects between `www` and the apex when both are configured for Pages: `www` to the apex if the Pages custom domain is the apex, the apex to `www` if it is `www`. The module creates a redirect rule only when `canonical_redirect` is set (see the README, Rulesets), and its direction must match the Pages custom domain (apex: `"www_to_apex"`; `www`: `"apex_to_www"`), or the two redirects loop (`ERR_TOO_MANY_REDIRECTS`).
 
 ## 6. Managing Subdomains
 
@@ -107,7 +107,7 @@ If your repository uses `main`, the cycle is:
 1. Commit code.
 2. Push to GitHub.
 3. GitHub builds the site.
-4. Cloudflare serves it; cached assets may need a purge (see the troubleshooting guide).
+4. Cloudflare serves it. With `cache_rules.html` enabled, purge the Cloudflare cache on every deploy: cached HTML can reference hashed assets the deploy deleted. Without it, cached assets may still need a purge (see the troubleshooting guide).
 
 ## 8. Useful Extras
 

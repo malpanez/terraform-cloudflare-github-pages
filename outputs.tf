@@ -32,3 +32,12 @@ output "site_url" {
   description = "HTTPS URL of the apex domain"
   value       = "https://${var.domain}"
 }
+
+output "ruleset_ids" {
+  description = "IDs of the managed rulesets (security_headers, cache, redirect); null for each feature that is off"
+  value = {
+    security_headers = one(cloudflare_ruleset.security_headers[*].id)
+    cache            = one(cloudflare_ruleset.cache[*].id)
+    redirect         = one(cloudflare_ruleset.redirect[*].id)
+  }
+}

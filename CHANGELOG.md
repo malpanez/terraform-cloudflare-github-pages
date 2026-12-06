@@ -15,6 +15,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Minimum Terraform is 1.9 (was 1.3): the `ruleset_hostnames` validation compares against
+  `domain`, and a validation that references another variable needs 1.9. Terraform 1.3-1.8 are
+  out of support.
 - Default `ssl` mode is `full` instead of `strict`. On a proxied GitHub Pages apex GitHub cannot
   issue its certificate, and `strict` answers HTTP 526. Set `ssl = "strict"` only once the origin
   certificate is valid for the domain.
@@ -56,6 +59,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Opt-in `security_headers`: a response-headers transform ruleset (`x_content_type_options`,
+  `x_frame_options`, `referrer_policy`, `permissions_policy`, optional `content_security_policy`
+  and `custom` headers). `{}` enables the baseline; HSTS stays in `zone_settings.security_header`.
+- Opt-in `cache_rules`: `html`, `static_assets` (explicit `path_prefixes`) and `bypass_paths`
+  cache rules.
+- Opt-in `canonical_redirect` (`www_to_apex` or `apex_to_www`): a 301 that keeps the query string.
+  The direction must match the GitHub Pages custom domain (apex: `www_to_apex`; `www`:
+  `apex_to_www`); the opposite loops forever (`ERR_TOO_MANY_REDIRECTS`).
+- `security_headers` validations: at least one header must be non-empty, custom values must be
+  non-empty and free of control characters, and `server`, `set-cookie`, `content-length`,
+  `transfer-encoding`, `eh-cache-tag` and `eh-cdn-cache-control` are rejected as custom names.
+- `ruleset_hostnames` scopes every rule to the listed hostnames (default: the domain and
+  `www.<domain>`).
+- `ruleset_ids` output: IDs of the three rulesets, `null` when the feature is off.
+- Extra API token permissions, needed only for enabled features: `Transform Rules Edit`,
+  `Cache Rules Edit`, `Single Redirect Edit`.
 - `.tflint.hcl`: `tflint-ruleset-terraform` 0.17.0 with the recommended preset plus naming,
   documentation, typing and standard-structure rules.
 - `outputs.tf` in both examples.

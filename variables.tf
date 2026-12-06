@@ -201,3 +201,216 @@ variable "zone_id_override" {
     error_message = "zone_id_override must be a Cloudflare zone ID: 32 lowercase hexadecimal characters."
   }
 }
+
+variable "security_headers" {
+  description = <<-EOT
+    Response security headers set by a Transform Rule (phase http_response_headers_transform).
+    Null (the default) creates no ruleset; {} applies the baseline: X-Content-Type-Options,
+    X-Frame-Options, Referrer-Policy and Permissions-Policy. A null attribute keeps its default;
+    "" switches that header off. content_security_policy is off unless set. `custom` adds extra
+    headers by name. HSTS is not set here: use zone_settings.security_header.
+  EOT
+  type = object({
+    x_content_type_options  = optional(string, "nosniff")
+    x_frame_options         = optional(string, "SAMEORIGIN")
+    referrer_policy         = optional(string, "strict-origin-when-cross-origin")
+    permissions_policy      = optional(string, "camera=(), geolocation=(), microphone=()")
+    content_security_policy = optional(string, "")
+    custom                  = optional(map(string), {})
+  })
+  default = null
+
+  validation {
+    condition = alltrue([
+      for name in keys(try(var.security_headers.custom, {})) :
+      can(regex("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$", name))
+    ])
+    error_message = "security_headers.custom keys must be valid HTTP header names (RFC 7230 token characters only)."
+  }
+
+  validation {
+    condition = alltrue([
+      for name in keys(try(var.security_headers.custom, {})) :
+      lower(name) != "strict-transport-security"
+    ])
+    error_message = "security_headers.custom must not set Strict-Transport-Security: HSTS is managed only by zone_settings.security_header."
+  }
+
+  validation {
+    condition = alltrue([
+      for name in keys(try(var.security_headers.custom, {})) :
+      !can(regex("^(cf-|x-cf-)", lower(name)))
+    ])
+    error_message = "security_headers.custom must not set cf- or x-cf- headers: Cloudflare does not allow modifying them."
+  }
+
+  validation {
+    condition = alltrue([
+      for name in keys(try(var.security_headers.custom, {})) :
+      !contains([
+        "x-content-type-options",
+        "x-frame-options",
+        "referrer-policy",
+        "permissions-policy",
+        "content-security-policy",
+      ], lower(name))
+    ])
+    error_message = "security_headers.custom must not repeat a built-in header (X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy, Content-Security-Policy): use its own attribute."
+  }
+
+  validation {
+    condition = (
+      length(distinct([for name in keys(try(var.security_headers.custom, {})) : lower(name)])) ==
+      length(keys(try(var.security_headers.custom, {})))
+    )
+    error_message = "security_headers.custom must not name the same header twice in different case."
+  }
+
+  validation {
+    condition = alltrue([
+      for name in keys(try(var.security_headers.custom, {})) :
+      !contains([
+        "server",
+        "set-cookie",
+        "content-length",
+        "transfer-encoding",
+        "eh-cache-tag",
+        "eh-cdn-cache-control",
+      ], lower(name))
+    ])
+    error_message = "security_headers.custom must not set Server, Set-Cookie, Content-Length, Transfer-Encoding, EH-Cache-Tag or EH-CDN-Cache-Control: Cloudflare does not allow modifying Server or EH-* headers, Set-Cookie would remove cookies added by other Cloudflare products, and the others are framing headers."
+  }
+
+  validation {
+    condition = alltrue([
+      for value in concat(
+        [
+          try(var.security_headers.x_content_type_options, null),
+          try(var.security_headers.x_frame_options, null),
+          try(var.security_headers.referrer_policy, null),
+          try(var.security_headers.permissions_policy, null),
+          try(var.security_headers.content_security_policy, null),
+        ],
+        values(try(var.security_headers.custom, {})),
+      ) :
+      value == null ? true : !can(regex("[\\x00-\\x1f\\x7f]", value))
+    ])
+    error_message = "security_headers values must not contain control characters (CR, LF, NUL, tab or any other character below 0x20, or DEL)."
+  }
+
+  validation {
+    condition = alltrue([
+      for value in values(try(var.security_headers.custom, {})) :
+      value != null && value != ""
+    ])
+    error_message = "security_headers.custom values must be non-empty: an empty or null value would be silently dropped."
+  }
+
+  validation {
+    condition = var.security_headers == null ? true : length([
+      for value in concat(
+        [
+          var.security_headers.x_content_type_options,
+          var.security_headers.x_frame_options,
+          var.security_headers.referrer_policy,
+          var.security_headers.permissions_policy,
+          var.security_headers.content_security_policy,
+        ],
+        values(var.security_headers.custom),
+      ) : value if value != null && value != ""
+    ]) > 0
+    error_message = "security_headers must leave at least one header set: Cloudflare rejects a rule with an empty headers map (use null to disable the ruleset)."
+  }
+}
+
+variable "cache_rules" {
+  description = <<-EOT
+    Cache Rules (phase http_request_cache_settings). Null (the default) creates no ruleset.
+    `html` caches paths ending in / or .html (edge 7200 s, browser 600 s by default; purge the
+    cache on every deploy). `static_assets` caches the given path prefixes for a year by default:
+    use it only for fingerprinted files. `bypass_paths` are exact paths never cached; that rule is
+    last, so it wins. TTLs are whole seconds from 1 to 31536000.
+  EOT
+  type = object({
+    html = optional(object({
+      edge_ttl    = optional(number, 7200)
+      browser_ttl = optional(number, 600)
+    }))
+    static_assets = optional(object({
+      path_prefixes = list(string)
+      edge_ttl      = optional(number, 31536000)
+      browser_ttl   = optional(number, 31536000)
+    }))
+    bypass_paths = optional(list(string), [])
+  })
+  default = null
+
+  validation {
+    condition = var.cache_rules == null ? true : try(
+      var.cache_rules.html != null || var.cache_rules.static_assets != null || length(var.cache_rules.bypass_paths) > 0,
+      false
+    )
+    error_message = "cache_rules must set at least one of html, static_assets or bypass_paths (use null to disable)."
+  }
+
+  validation {
+    condition = try(var.cache_rules.static_assets, null) == null ? true : try(
+      length(var.cache_rules.static_assets.path_prefixes) > 0,
+      false
+    )
+    error_message = "cache_rules.static_assets.path_prefixes must list at least one path prefix."
+  }
+
+  validation {
+    condition = alltrue([
+      for path in concat(
+        coalesce(try(tolist(var.cache_rules.static_assets.path_prefixes), null), []),
+        coalesce(try(tolist(var.cache_rules.bypass_paths), null), []),
+      ) :
+      can(regex("^/[A-Za-z0-9._~/-]*$", path))
+    ])
+    error_message = "cache_rules paths must start with / and contain only letters, digits and . _ ~ / -."
+  }
+
+  validation {
+    condition = alltrue([
+      for ttl in [
+        try(var.cache_rules.html.edge_ttl, null),
+        try(var.cache_rules.html.browser_ttl, null),
+        try(var.cache_rules.static_assets.edge_ttl, null),
+        try(var.cache_rules.static_assets.browser_ttl, null),
+      ] :
+      ttl == null ? true : (floor(ttl) == ttl && ttl >= 1 && ttl <= 31536000)
+    ])
+    error_message = "cache_rules TTLs must be whole seconds between 1 and 31536000 (one year)."
+  }
+}
+
+variable "canonical_redirect" {
+  description = "Single Redirect (phase http_request_dynamic_redirect) to one canonical host: \"www_to_apex\" or \"apex_to_www\". 301, keeps the path and query string. Null (the default) creates no ruleset. The direction must match the GitHub Pages custom domain: an apex custom domain needs \"www_to_apex\", a www custom domain needs \"apex_to_www\"; the opposite direction loops forever against GitHub's own redirect. The rule always matches the apex or www host and ignores ruleset_hostnames."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.canonical_redirect == null ? true : contains(["www_to_apex", "apex_to_www"], var.canonical_redirect)
+    error_message = "canonical_redirect must be \"www_to_apex\" or \"apex_to_www\" (or null)."
+  }
+}
+
+variable "ruleset_hostnames" {
+  description = "Hostnames the security header and cache rules apply to, each the domain or a subdomain of it, lowercase. Null (the default) means the apex and www."
+  type        = list(string)
+  default     = null
+
+  validation {
+    condition = var.ruleset_hostnames == null ? true : (
+      length(var.ruleset_hostnames) > 0 &&
+      alltrue([
+        for host in var.ruleset_hostnames :
+        can(regex("^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]*[a-z0-9])?$", host)) &&
+        (host == var.domain || trimsuffix(host, ".${var.domain}") != host)
+      ])
+    )
+    error_message = "ruleset_hostnames must be a non-empty list of lowercase hostnames, each equal to the domain or ending in .<domain>."
+  }
+}
