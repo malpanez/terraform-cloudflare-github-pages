@@ -1,372 +1,222 @@
-# Cloudflare + GitHub Pages: Infrastructure as Code
+# terraform-cloudflare-github-pages
 
-> Stop clicking through Cloudflare's UI. Automate your static site infrastructure in 5 minutes.
+Terraform module that puts a GitHub Pages site (or any static host) behind Cloudflare: DNS records,
+zone settings for TLS and performance, optional HSTS, and DNSSEC.
 
-![GitHub Repo stars](https://img.shields.io/github/stars/malpanez/terraform-cloudflare-github-pages?style=social)
 ![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
-![Terraform >=1.3](https://img.shields.io/badge/Terraform-%3E%3D%201.3.0-623CE4?logo=terraform)
+![Terraform >= 1.3](https://img.shields.io/badge/Terraform-%3E%3D%201.3-623CE4?logo=terraform)
+![Cloudflare provider ~> 5.29](https://img.shields.io/badge/cloudflare-~%3E%205.29-F38020?logo=cloudflare)
 
-**What this does:** Automated DNS, SSL, security headers, and performance optimization for static sites hosted on GitHub Pages.
+## What the module manages
 
-**Time saved:** 2 hours of clicking → 5 minutes of code
+| Resource | What it does |
+|----------|--------------|
+| `cloudflare_dns_record` | One record per `dns_records` entry (A, AAAA, CNAME, MX, TXT, CAA, NS, SRV). |
+| `cloudflare_zone_setting` | `always_use_https`, `automatic_https_rewrites`, `tls_1_3`, `browser_check`, `brotli`, `http3`, `0rtt`, `early_hints` on; `min_tls_version` 1.2; `rocket_loader` off; `ssl` = `full`. Override any of them in `zone_settings`. |
+| `cloudflare_zone_setting` (`security_header`) | Only when `zone_settings.security_header` is set: HSTS (`max_age`, `include_subdomains`, `preload`) and `X-Content-Type-Options: nosniff`. Off by default. |
+| `cloudflare_zone_dnssec` | Enables DNSSEC. Add the DS record from the `dnssec_ds_records` output at your registrar. |
 
-## 😫 The Problem
+It does not create cache rules, redirects, other security headers (CSP, X-Frame-Options,
+Referrer-Policy) or the zone itself. Everything above works on the Cloudflare Free plan.
 
-Setting up Cloudflare for a static site means:
+### Why `ssl` defaults to `full`, not `strict`
 
-1. Adding 8+ DNS records manually
-2. Configuring SSL/TLS settings
-3. Setting up security headers
-4. Enabling performance features
-5. Testing everything
-6. **Repeating this for every project**
+With the apex proxied (orange cloud), GitHub Pages cannot complete its HTTP-01 check, so it never
+issues a certificate for your domain and serves the default `*.github.io` one. Cloudflare's `strict`
+mode rejects that certificate with HTTP 526; `full` still encrypts Cloudflare to origin but skips the
+hostname check. Set `zone_settings = { ssl = "strict" }` only once GitHub serves a certificate valid
+for your domain. If Automatic SSL/TLS is enabled on the zone it can override the manual mode: check
+**SSL/TLS → Overview**.
 
-And if you need to change something? Back to clicking through the UI.
+## Requirements
 
-## ✨ The Solution
+| Tool | Version |
+|------|---------|
+| Terraform | >= 1.3 for the module; >= 1.7 to run `terraform test` (uses `mock_provider`) |
+| OpenTofu | the test suite also passes on OpenTofu 1.13 |
+| Cloudflare provider | `~> 5.29` (locked to 5.29.0) |
 
-This Terraform configuration automates everything:
+`.terraform-version` pins the release used for development (1.17.2).
 
-```bash
-terraform apply
-# That's it. Your infrastructure is live.
-```
+## Usage
 
-### What You Get (FREE)
-
-#### DNS Configuration
-- ✅ GitHub Pages (4x A + 4x AAAA records)
-- ✅ www subdomain (auto-configured)
-- ✅ Custom subdomains (blog, docs, etc.)
-- ✅ DNSSEC enabled
-
-#### Security
-- ✅ SSL/TLS Full (Strict)
-- ✅ HSTS with preload support
-- ✅ X-Content-Type-Options: nosniff
-- ✅ Always HTTPS redirect
-
-#### Performance
-- ✅ Brotli compression
-- ✅ HTTP/3 + 0-RTT
-- ✅ Early Hints
-- ✅ Browser cache optimization
-
-#### Free Tier Optimized
-- ✅ All features work on Cloudflare Free plan
-- ✅ No enterprise features required
-- ✅ Battle-tested in production
-
-## 🏠 Real-World Example
-
-I use this exact setup for [homelabforge.dev](https://homelabforge.dev):
-
-**Stack:**
-- GitHub Pages for hosting
-- Cloudflare for CDN + security
-- Terraform for automation
-
-**Results:**
-- ⚡ Lighthouse Performance: 98/100
-- 🔒 A+ SSL Labs rating
-- 🚀 First Contentful Paint: <1s
-- 🔄 Zero manual maintenance
-
-**Maintenance time:** 0 hours/month (it just works)
-
-[Read the full story →](docs/SETUP.md)
-
-## 🚀 Quick Start
-
-### Prerequisites
-
-- Cloudflare account (free tier works)
-- Domain added to Cloudflare
-- GitHub Pages site (or any static host)
-- Terraform >= 1.3.0
-
-### Step 1: Clone
-
-```bash
-git clone https://github.com/malpanez/terraform-cloudflare-github-pages.git
-cd terraform-cloudflare-github-pages
-```
-
-### Step 2: Configure
-
-```bash
-cp terraform.tfvars.example terraform.tfvars
-```
-
-Edit `terraform.tfvars`:
+The module configures no provider. Configure `cloudflare` in your root module and pass the token
+through the environment: the provider reads `CLOUDFLARE_API_TOKEN` itself.
 
 ```hcl
-domain = "yourdomain.com"
+terraform {
+  required_version = ">= 1.3.0"
 
-dns_records = {
-  # GitHub Pages IPv4
-  "apex-a-1" = {
-    name    = "@"
-    type    = "A"
-    content = "185.199.108.153"
-    proxied = true
+  required_providers {
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
+      version = "~> 5.29"
+    }
   }
-  # ... more records ...
+}
+
+provider "cloudflare" {}
+
+module "cloudflare_github_pages" {
+  source = "github.com/malpanez/terraform-cloudflare-github-pages"
+
+  domain = "example.com"
+
+  dns_records = {
+    apex_a_1 = { name = "@", type = "A", content = "185.199.108.153", proxied = true }
+    apex_a_2 = { name = "@", type = "A", content = "185.199.109.153", proxied = true }
+    apex_a_3 = { name = "@", type = "A", content = "185.199.110.153", proxied = true }
+    apex_a_4 = { name = "@", type = "A", content = "185.199.111.153", proxied = true }
+    www      = { name = "www", type = "CNAME", content = "yourusername.github.io", proxied = true }
+  }
+
+  zone_settings = {
+    security_header = {
+      enabled            = true
+      max_age            = 31536000
+      include_subdomains = true
+      nosniff            = true
+    }
+  }
 }
 ```
 
-### Step 3: Get Cloudflare API Token
+Pin `source` to a commit (`?ref=<sha>`) until the first tagged release.
 
-1. Go to [Cloudflare Dashboard → API Tokens](https://dash.cloudflare.com/profile/api-tokens)
-2. Create Token → Edit zone DNS
-3. Permissions: `Zone.DNS (Edit)`, `Zone.Zone Settings (Edit)`, `Zone.Zone (Read)`
-4. Zone Resources: Include → Specific zone → Your domain
+Ready-to-run root modules live in [`examples/`](examples/):
 
-```bash
-export CLOUDFLARE_API_TOKEN="your_token_here"
-```
-
-### Step 4: Deploy
+- [`examples/basic`](examples/basic/): GitHub Pages A/AAAA records and a `www` CNAME, default settings.
+- [`examples/advanced`](examples/advanced/): extra subdomains, TLS 1.3 minimum, HSTS with preload, CAA/SRV samples.
 
 ```bash
+cd examples/basic
+cp terraform.tfvars.example terraform.tfvars   # edit domain and records
+export CLOUDFLARE_API_TOKEN="..."               # never commit it
 terraform init
-terraform plan    # Review changes
-terraform test    # Run infrastructure tests
-terraform apply   # Deploy
+terraform plan -out=tfplan
+terraform apply tfplan
 ```
 
-**Done.** Your infrastructure is live.
+### API token
 
-> ℹ️ `terraform test` uses your Cloudflare credentials. Export `CLOUDFLARE_API_TOKEN` (or set it via `.tfvars`) before running it.
+Create a token at [Cloudflare → API Tokens](https://dash.cloudflare.com/profile/api-tokens) with
+`Zone → Zone → Read`, `Zone → Zone Settings → Edit` and `Zone → DNS → Edit`, scoped to the one zone.
 
-> ⚠️ **Migrating an existing zone?** The Cloudflare provider v5 removed `allow_overwrite`, so Terraform cannot replace DNS records that already exist. Import those records into state (or delete them manually) before running `terraform apply`.
+## Inputs
 
-#### Import existing DNS records (only if Cloudflare already has them)
-1. Grab your zone ID (from the Cloudflare dashboard or `terraform output zone_id` after a plan).
-2. List current records and capture their IDs:
-   ```bash
-   export ZONE_ID=your_zone_id
-   curl -s "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?per_page=100" \
-     -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-     -H "Content-Type: application/json" \
-     | jq -r '.result[] | [.name, .type, .content, .id] | @tsv'
-   ```
-3. Import each record so Terraform manages it (repeat for every entry in `dns_records`):
-   ```bash
-   terraform import 'cloudflare_dns_record.this["apex_a_1"]' $ZONE_ID/<record_id>
-   terraform import 'cloudflare_dns_record.this["apex_a_2"]' $ZONE_ID/<record_id>
-   # ...and so on for A/AAAA/CNAME records
-   ```
-4. Re-run `terraform plan` to ensure Terraform no longer tries to recreate those records.
+| Name | Type | Default | Description |
+|------|------|---------|-------------|
+| `domain` | `string` | required | Apex domain of the zone; default record name. |
+| `dns_records` | `map(object)` | required | Records keyed by a stable identifier. See below. |
+| `zone_settings` | `object` | `null` | Overrides for the default zone settings; `security_header` enables HSTS/nosniff. |
+| `zone_id_override` | `string` | `null` | 32-hex zone ID; skips the zone lookup. |
 
-### Optional: open in the Terraform dev container
+`dns_records` entries:
 
-This repository bundles the [malpanez/ansible-devcontainer-vscode](https://github.com/malpanez/ansible-devcontainer-vscode) Terraform stack so you can spin up a fully tooled environment (Terraform, Terragrunt, TFLint, SOPS, `uv`, and pre-commit) in a single click.
+| Field | Type | Default | Notes |
+|-------|------|---------|-------|
+| `name` | `string` | `domain` | `@`, a relative label or an FQDN. |
+| `type` | `string` | required | A, AAAA, CNAME, MX, TXT, CAA, NS or SRV. |
+| `content` | `string` | `null` | Required for every type except CAA and SRV, which must not set it. |
+| `data` | `object` | `null` | Required for CAA (`flags`, `tag`, `value`) and SRV (`priority`, `weight`, `port`, `target`); rejected for other types. |
+| `proxied` | `bool` | `false` | |
+| `ttl` | `number` | `1` | `1` means automatic. |
+| `priority` | `number` | `null` | MX only. SRV priority goes in `data.priority`. |
+| `comment` | `string` | `null` | |
 
-1. Install Docker Desktop/CLI and the [VS Code Dev Containers extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers).
-2. Open this folder in VS Code and choose **Reopen in Container**.
-3. The dev container builds the same image defined upstream, copies in the Terraform pre-commit template, and runs `ensure-precommit` automatically (creating `.pre-commit-config.yaml` if you don’t have one).
-
-All commands (`terraform test`, `terraform apply`, etc.) run inside the container while your files stay on the host filesystem. Export `CLOUDFLARE_API_TOKEN` inside the container shell before testing/applying.
-
-### Step 5: Configure GitHub Pages
-
-In your GitHub repo:
-1. Settings → Pages
-2. Custom domain: `yourdomain.com`
-3. Enforce HTTPS ✅
-
-Wait 1-5 minutes for DNS propagation. Test: `https://yourdomain.com`
-
-## 📦 What's Included
-
-### DNS Records (All GitHub Pages IPs)
-
-**IPv4 (A Records):**
-- 185.199.108.153
-- 185.199.109.153
-- 185.199.110.153
-- 185.199.111.153
-
-**IPv6 (AAAA Records):**
-- 2606:50c0:8000::153
-- 2606:50c0:8001::153
-- 2606:50c0:8002::153
-- 2606:50c0:8003::153
-
-**Subdomains:**
-- www → your-user.github.io (CNAME)
-- blog → hashnode.network (optional)
-- Custom subdomains supported
-
-### Zone Settings (Optimized)
-
-All Cloudflare Free tier features enabled:
-- Always Use HTTPS
-- Automatic HTTPS Rewrites
-- TLS 1.2 minimum
-- TLS 1.3 enabled
-- Browser Integrity Check
-- Brotli compression
-- HTTP/3
-- 0-RTT Connection Resumption
-- Early Hints
-
-### Security Headers
-
-```http
-Strict-Transport-Security: max-age=31536000; includeSubDomains
-X-Content-Type-Options: nosniff
+```hcl
+caa_issue = {
+  type = "CAA"
+  data = { flags = 0, tag = "issue", value = "letsencrypt.org" }
+}
+sip = {
+  name = "_sip._tcp"
+  type = "SRV"
+  data = { priority = 10, weight = 5, port = 5060, target = "sip.example.net" }
+}
 ```
 
-Optional (configure in `zone_settings`):
-- Content Security Policy
-- X-Frame-Options
-- Referrer-Policy
+A CAA record restricts which CAs may issue for the zone: list every CA you rely on, Cloudflare's
+edge certificates included, before adding one.
 
-### DNSSEC
+## Outputs
 
-Automatically enabled for enhanced DNS security.
+| Name | Description |
+|------|-------------|
+| `zone_id` | Zone ID (looked up, or `zone_id_override`). |
+| `zone_name` | Zone name from the lookup; `domain` when `zone_id_override` is set. |
+| `nameservers` | Cloudflare nameservers; `null` when `zone_id_override` is set. |
+| `dns_records_created` | Map of record key to `"name (type)"`. |
+| `dnssec_status` | DNSSEC status. |
+| `dnssec_ds_records` | DS record for the registrar. |
+| `site_url` | `https://<domain>`. |
 
-## 🆚 FREE vs PRO
+## Existing records
 
-This is the **FREE** version. Perfect for:
-- Personal blogs
-- Portfolio sites
-- Small projects
-- Learning Terraform
+Provider v5 has no `allow_overwrite`: creating a record that already exists fails. Import existing
+records first, from your root module (Terraform >= 1.5):
+
+```hcl
+import {
+  to = module.cloudflare_github_pages.cloudflare_dns_record.this["apex_a_1"]
+  id = "<zone_id>/<record_id>"
+}
+```
+
+List record IDs with:
+
+```bash
+curl -s -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+  "https://api.cloudflare.com/client/v4/zones/<zone_id>/dns_records?per_page=100" \
+  | jq -r '.result[] | [.name, .type, .id] | @tsv'
+```
+
+## Development
+
+```bash
+terraform fmt -check -recursive
+terraform init -backend=false && terraform validate
+tflint --init && tflint --recursive --config "$PWD/.tflint.hcl"
+terraform test
+```
+
+`terraform test` runs plan-only against a mocked provider: it needs no Cloudflare credentials and
+touches no zone. Pass `--config "$PWD/.tflint.hcl"` so the examples are linted with the repository
+rules, not tflint's defaults.
+
+A dev container is included: Terraform 1.17.2, tflint 0.66.0, sops 3.13.3, age 1.3.2 and uv 0.13.9,
+every download checksum-verified, with pre-commit installed when the container is created. Open the
+folder in VS Code and choose **Reopen in Container**.
+
+## Documentation
+
+- [Setup guide](docs/SETUP.md)
+- [GitHub Pages integration](docs/GITHUB_PAGES.md)
+- [Cloudflare configuration](docs/CLOUDFLARE.md)
+- [Troubleshooting](docs/TROUBLESHOOTING.md)
+- [Changelog](CHANGELOG.md)
+
+## FREE vs PRO
+
+This repository is the free version.
 
 | Feature | FREE | PRO |
 |---------|------|-----|
-| DNS + SSL Setup | ✅ | ✅ |
-| Security Headers | ✅ Basic | ✅ Advanced |
-| DNSSEC | ✅ | ✅ |
-| Zone Settings | ✅ | ✅ |
-| Documentation | ✅ Good | ✅ Excellent |
-| DevContainer | ✅ | ✅ Pre-configured |
-| GitHub Actions | ❌ | ✅ Auto-deploy |
-| Drift Detection | ❌ | ✅ Weekly checks |
-| Auto-Healing | ❌ | ✅ Self-fixing |
-| State Encryption | ❌ | ✅ SOPS + Age |
-| Pre-commit Hooks | ❌ | ✅ 8+ checks |
-| Advanced Rulesets | ❌ | ✅ Cache, redirects |
-| Email Support | ❌ | ✅ 30 days |
+| DNS, TLS settings, DNSSEC | ✅ | ✅ |
+| HSTS + nosniff | ✅ opt-in | ✅ |
+| Dev container, pre-commit | ✅ | ✅ |
+| Cache rules, redirects, other security headers | Not managed by this module (planned) | Not managed by this module (planned) |
+| CI auto-deploy, drift detection | ❌ | ✅ |
+| Encrypted state (SOPS + age) | ❌ | ✅ |
+| Email support | ❌ | ✅ 30 days |
 
-**Want PRO?** [Join the waitlist →](https://tally.so/r/eqqYzO) (launching soon)
+[Join the PRO waitlist](https://tally.so/r/eqqYzO).
 
-### Why PRO?
+## Support
 
-The FREE version requires manual `terraform apply` and state management.
+- [Issues](https://github.com/malpanez/terraform-cloudflare-github-pages/issues) for bugs and questions
+- Custom setups: [miguel@homelabforge.dev](mailto:miguel@homelabforge.dev)
 
-PRO adds:
-- 🔄 **Auto-healing:** Infrastructure checks itself weekly, auto-fixes drift
-- 🐳 **DevContainer:** Zero local setup, everything pre-installed
-- ⚙️ **CI/CD:** Push to main = auto-deploy
-- 🔐 **Secrets:** Encrypted state with SOPS
-- 🛡️ **Security:** 8+ pre-commit hooks catch issues before deploy
+## License
 
-**Use case:** "I set it up once and forgot about it for 6 months. It just works." - Me
-
-This is exactly what I use for homelabforge.dev.
-
-## 📚 Documentation
-
-**Getting Started:**
-- [Complete Setup Guide](docs/SETUP.md)
-- [GitHub Pages Integration](docs/GITHUB_PAGES.md)
-- [Cloudflare Configuration](docs/CLOUDFLARE.md)
-- [Troubleshooting](docs/TROUBLESHOOTING.md)
-
-**Examples:**
-- [Basic Setup](examples/basic/) - Minimal configuration
-- [Advanced Setup](examples/advanced/) - Multiple subdomains
-
-**Blog Posts:**
-- [How I Automated My Blog Infrastructure](https://blog.homelabforge.dev/cloudflare-terraform-free)
-- [Terraform + Cloudflare Best Practices](https://blog.homelabforge.dev/terraform-cloudflare-guide)
-
-## 🤝 Contributing
-
-Contributions welcome! This is actively maintained.
-
-**How to contribute:**
-1. Fork the repo
-2. Create a feature branch
-3. Test your changes
-4. Submit a PR
-
-**Ideas wanted:**
-- More examples
-- Better documentation
-- Integration guides
-- Bug fixes
-
-Please open an issue first to discuss major changes.
-
-## ❓ FAQ
-
-**Q: Does this work with Netlify/Vercel?**
-A: Yes! Just change the DNS records to point to your host. The rest stays the same.
-
-**Q: What about Cloudflare Pages?**
-A: This is for external hosting. Cloudflare Pages has its own setup.
-
-**Q: Can I use this with a subdomain?**
-A: Absolutely. Just adjust the `domain` variable.
-
-**Q: Is the state stored in Git?**
-A: No. Add `terraform.tfstate` to `.gitignore`. Use Terraform Cloud or S3 backend.
-
-**Q: What if I have multiple domains?**
-A: Use Terraform workspaces or separate state files.
-
-**Q: Does this cost money?**
-A: Nope. Cloudflare Free + GitHub Pages Free = $0/month.
-
-**Q: Can I customize the settings?**
-A: Yes! Edit `zone_settings` in `terraform.tfvars`.
-
-**Q: How do I revert changes?**
-A: `terraform destroy` removes everything. Or manually in Cloudflare.
-
-**Q: Where's the state stored?**
-A: Local by default. Configure remote backend for production.
-
-## 💬 Support
-
-**Free Support:**
-- [GitHub Issues](https://github.com/malpanez/terraform-cloudflare-github-pages/issues) - Bug reports
-- [Discussions](https://github.com/malpanez/terraform-cloudflare-github-pages/discussions) - Questions
-- [Examples](examples/) - Working code
-
-**Paid Support:**
-- PRO version includes 30-day email support
-- Custom setup available ([Contact](mailto:miguel@homelabforge.dev))
-
-**Community:**
-- Follow [@malpanez](https://twitter.com/malpanez) for updates
-
-## 📄 License
-
-MIT License - use freely for personal or commercial projects.
-
-## 🙏 Credits
-
-Built by [Miguel Alpañez Alcalde](https://homelabforge.dev)
-
-**Resources:**
-- [Cloudflare Terraform Provider](https://registry.terraform.io/providers/cloudflare/cloudflare/latest/docs)
-- [GitHub Pages Documentation](https://docs.github.com/en/pages)
-
-**Inspired by:**
-- The pain of clicking through Cloudflare UI 100 times
-- My ADHD brain forgetting to check configurations
-
-## ⭐ Star History
-
-If this saved you time, please star the repo!
-
-[![Star History Chart](https://api.star-history.com/svg?repos=malpanez/terraform-cloudflare-github-pages&type=Date)](https://star-history.com/#malpanez/terraform-cloudflare-github-pages)
----
-
-**Built with ☕ and automation** | [Blog](https://blog.homelabforge.dev) | [Newsletter](https://tally.so/r/eqqYzO) | [LinkedIn](https://www.linkedin.com/in/miguel-alpa%C3%B1ez/)
+MIT. Built by [Miguel Alpañez Alcalde](https://homelabforge.dev).

@@ -36,6 +36,18 @@ dns_records = {
     ttl     = 300
     comment = "Statuspage served directly"
   }
+
+  # CAA and SRV records take `data` instead of `content`. Before adding a CAA record, list every
+  # CA that issues for the zone (Cloudflare edge certificates included), or issuance breaks.
+  # caa_issue = {
+  #   type = "CAA"
+  #   data = { flags = 0, tag = "issue", value = "letsencrypt.org" }
+  # }
+  # sip = {
+  #   name = "_sip._tcp"
+  #   type = "SRV"
+  #   data = { priority = 10, weight = 5, port = 5060, target = "sip.example.net" }
+  # }
 }
 
 zone_settings = {
@@ -49,7 +61,9 @@ zone_settings = {
   zero_rtt                 = "on"
   early_hints              = "on"
   rocket_loader            = "off"
-  ssl                      = "strict"
+  # "strict" answers HTTP 526 on a proxied GitHub Pages apex; use it only once the origin
+  # serves a certificate valid for the domain (for example an origin certificate).
+  ssl                      = "full"
 
   security_header = {
     enabled            = true

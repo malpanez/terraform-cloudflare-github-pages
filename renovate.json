@@ -1,0 +1,153 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard",
+    ":semanticCommits",
+    ":separateMajorReleases",
+    "group:allNonMajor"
+  ],
+  "labels": [
+    "dependencies"
+  ],
+  "schedule": [
+    "before 4am on monday"
+  ],
+  "timezone": "Europe/Madrid",
+  "minimumReleaseAge": "14 days",
+  "pre-commit": {
+    "enabled": true
+  },
+  "customManagers": [
+    {
+      "description": "pre-commit run through uvx in CI",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/ci\\.yml$/"
+      ],
+      "matchStrings": [
+        "uvx --no-build pre-commit@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "pre-commit",
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "description": "tflint version input of setup-tflint",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/ci\\.yml$/"
+      ],
+      "matchStrings": [
+        "tflint_version: (?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "terraform-linters/tflint",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "description": "Tool versions in the devcontainer Dockerfile (# renovate: comment above the ARG)",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.devcontainer/Dockerfile$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\s+ARG [A-Z_]+_VERSION=(?<currentValue>\\S+)"
+      ]
+    },
+    {
+      "description": "uv version input of setup-uv",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/ci\\.yml$/"
+      ],
+      "matchStrings": [
+        "\\n\\s+version: \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
+      ],
+      "depNameTemplate": "astral-sh/uv",
+      "datasourceTemplate": "github-releases"
+    }
+  ],
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "labels": [
+      "security"
+    ],
+    "automerge": false,
+    "minimumReleaseAge": "14 days"
+  },
+  "packageRules": [
+    {
+      "description": "Auto-merge minor and patch updates once the PR checks pass",
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "automerge": true,
+      "automergeType": "pr"
+    },
+    {
+      "description": "Group GitHub Actions updates",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Pin action references (uses:) by digest",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepTypes": [
+        "action",
+        "workflow"
+      ],
+      "pinDigests": true
+    },
+    {
+      "description": "0.x minor bumps are breaking by semver: review instead of automerge",
+      "matchCurrentVersion": "<1.0.0",
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "Dockerfile tools: each bump needs its per-arch SHA256 ARGs updated by hand (the build fails closed), so never automerge",
+      "matchPackageNames": [
+        "terraform-linters/tflint",
+        "getsops/sops",
+        "FiloSottile/age",
+        "pre-commit",
+        "astral-sh/uv"
+      ],
+      "groupName": "devcontainer and CI tools",
+      "automerge": false
+    },
+    {
+      "description": "Terraform: .terraform-version, ci.yml (reads that file) and the Dockerfile ARG move together; the Dockerfile SHA256 ARGs need a manual update, so never automerge",
+      "matchPackageNames": [
+        "hashicorp/terraform"
+      ],
+      "groupName": "terraform",
+      "automerge": false
+    },
+    {
+      "description": "Terraform lock files (provider hashes) follow the provider update PR",
+      "matchManagers": [
+        "terraform"
+      ],
+      "groupName": "terraform providers"
+    },
+    {
+      "description": "Major updates wait for approval on the Dependency Dashboard and are never automerged; placed after the GitHub Actions rules",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false,
+      "dependencyDashboardApproval": true
+    }
+  ],
+  "prConcurrentLimit": 3,
+  "prHourlyLimit": 2,
+  "commitMessagePrefix": "chore(deps):",
+  "rebaseWhen": "behind-base-branch"
+}

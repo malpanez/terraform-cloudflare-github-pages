@@ -1,6 +1,6 @@
 # Cloudflare Configuration Deep Dive
 
-This document explains what the Terraform module configures inside Cloudflare, why it matters, and how you can extend it. Everything here works on the Free plan. 🛡️
+What the module configures in Cloudflare and why. Everything here works on the Free plan.
 
 ## 1. Zone Settings Overview
 
@@ -18,27 +18,21 @@ Terraform applies a curated set of [zone settings](https://registry.terraform.io
 | `zero_rtt` | `on` | Allows returning visitors to resume sessions instantly. |
 | `early_hints` | `on` | Tells browsers which assets to preload before the response completes. |
 | `rocket_loader` | `off` | Avoids script reordering issues that sometimes break static sites. |
-| `ssl` | `strict` | Forces Cloudflare to require a valid certificate at the origin. |
+| `ssl` | `full` | Encrypts Cloudflare to origin without checking the hostname. GitHub Pages cannot issue a certificate for a proxied apex, so `strict` returns HTTP 526; switch to `strict` once the origin certificate is valid for your domain. |
 
-You can override any of these in `terraform.tfvars`. For example:
+Override any of these through `zone_settings`; settings you leave out keep the defaults. For example:
 
 ```hcl
 zone_settings = {
   min_tls_version = "1.3"
-  rocket_loader    = "on"
+  rocket_loader   = "on"
 }
 ```
 
 ## 2. Security Headers
 
-Cloudflare can inject HTTP response headers at the edge. The default FREE profile keeps it simple:
-
-```http
-Strict-Transport-Security: max-age=31536000; includeSubDomains
-X-Content-Type-Options: nosniff
-```
-
-Configure your own via:
+Off by default. Setting `zone_settings.security_header` makes Cloudflare add HSTS and, with `nosniff = true`,
+`X-Content-Type-Options: nosniff`:
 
 ```hcl
 zone_settings = {
@@ -52,7 +46,8 @@ zone_settings = {
 }
 ```
 
-Want CSP, X-Frame-Options, or Referrer-Policy? Those require **Transform Rules** (available in the PRO upgrade). For this FREE version, add them directly in your static site if needed.
+Only enable `preload` once every subdomain serves HTTPS. The module does not set other headers (CSP,
+X-Frame-Options, Referrer-Policy).
 
 ## 3. DNSSEC
 
@@ -74,7 +69,7 @@ Cloudflare handles the rest. Propagation can take up to 24 hours; expect a green
 Although this repo does not configure analytics directly, you get a lot for free:
 
 - **Analytics → Web Analytics**: privacy-first insights without JavaScript.
-- **Cache → Cache Rules**: default caching works well for static assets. For finer control (e.g., bypass caching on `/admin`), upgrade to the PRO version for rule automation.
+- **Caching → Cache Rules**: default caching works for static assets. The module creates no cache rules.
 - **Speed → Optimization**: Brotli, HTTP/3, and Early Hints are already enabled.
 
 ## 5. Free Plan Limits to Remember
@@ -87,15 +82,10 @@ Although this repo does not configure analytics directly, you get a lot for free
 
 Here are safe additions you can layer on without leaving the Free plan:
 
-- **Page Rules**: Add a rule for `/*` to set cache level to *Cache Everything* for static sites.
-- **Firewall Rules**: Simple IP allow/deny rules.
-- **Access Rules**: Country-level blocking/allowing.
+- **Cache Rules** (not the legacy Page Rules) to cache HTML at the edge.
+- **WAF custom rules** (the successor to Firewall Rules) for simple allow/block conditions.
 
-If you move to the PRO tier for Terraform:
-
-- Use `cloudflare_ruleset` resources for Single Redirects.
-- Automate cache behaviors with Transform and Cache rules.
-- Add Workers for custom logic (API protection, scheduled tasks).
+These are not managed by this module.
 
 ## 7. Change Management Tips
 
@@ -105,4 +95,4 @@ If you move to the PRO tier for Terraform:
 
 ---
 
-You now understand exactly how Terraform configures Cloudflare. For common issues, jump to [TROUBLESHOOTING.md](TROUBLESHOOTING.md). Ready to showcase your work? Deploy the [Advanced example](../examples/advanced). 💪
+For common issues, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md). See the [advanced example](../examples/advanced) for overrides.

@@ -1,6 +1,6 @@
 # GitHub Pages Integration
 
-This guide shows how to connect your Cloudflare-managed domain to a GitHub Pages site. Whether you use the classic user/organization site or a project site, the steps are the same. 🚀
+How to connect a Cloudflare-managed domain to a GitHub Pages site. The steps are the same for user/organization and project sites.
 
 ## 1. Pick Your Pages Mode
 
@@ -30,11 +30,11 @@ Still under **Settings → Pages**:
 2. Click **Save**.
 3. GitHub will issue a DNS check. Ignore it for now—we are about to create the DNS records with Terraform.
 
-Once the DNS propagates, GitHub will set up Let’s Encrypt certificates automatically. Leave **Enforce HTTPS** checked; Cloudflare handles the edge certificate while GitHub secures the origin.
+Cloudflare serves the edge certificate. While the apex is proxied, GitHub usually cannot issue its own certificate for the domain (its check cannot see the origin) and serves `*.github.io`, which is why the module defaults `ssl` to `full` rather than `strict`. **Enforce HTTPS** may stay unavailable in GitHub in that state; Cloudflare's `always_use_https` covers the redirect.
 
 ## 4. Configure DNS via Terraform
 
-In `terraform.tfvars` define the records:
+In `examples/basic/terraform.tfvars` (or your own root module) define the records:
 
 ```hcl
 dns_records = {
@@ -54,11 +54,13 @@ dns_records = {
 Apply with:
 
 ```bash
+export CLOUDFLARE_API_TOKEN="..."
 terraform init
-terraform apply
+terraform plan -out=tfplan
+terraform apply tfplan
 ```
 
-Cloudflare now routes every request through its CDN before forwarding to GitHub Pages.
+Proxied records route every request through Cloudflare before it reaches GitHub Pages.
 
 ## 5. Verify Everything
 
@@ -70,17 +72,17 @@ dig +short AAAA example.com
 dig +short www.example.com
 ```
 
-Expect GitHub’s IPs for the apex and a CNAME pointing to `yourusername.github.io` for `www`.
+Proxied records resolve to Cloudflare IPs; unproxied ones to GitHub's IPs or `yourusername.github.io`.
 
 ### HTTPS
 
 1. Visit `https://www.example.com` and `https://example.com`.
-2. Check the certificate (browser lock icon). Issuer should be Cloudflare.
+2. Check the certificate (browser lock icon): it is Cloudflare's edge certificate.
 3. Use [https://www.ssllabs.com/ssltest/](https://www.ssllabs.com/ssltest/) for an external scan (takes a few minutes).
 
 ### Redirects
 
-- By default GitHub will redirect `www → apex`. Terraform leaves room for your own redirect rules if you upgrade to the PRO version.
+- GitHub redirects between `www` and the apex when both are configured for Pages. The module creates no redirect rules.
 
 ## 6. Managing Subdomains
 
@@ -88,9 +90,9 @@ Need `docs.example.com` or `status.example.com`?
 
 1. Add another entry to `dns_records` (CNAME or A/AAAA).
 2. Point it to the appropriate host (could be another Pages project, Vercel, Netlify, etc.).
-3. `terraform apply`.
+3. `terraform plan -out=tfplan`, then `terraform apply tfplan`.
 
-Cloudflare will cover SSL and performance automatically as long as the record is proxied.
+Proxied records get Cloudflare's edge certificate and the zone settings.
 
 ## 7. Continuous Deployment
 
@@ -105,14 +107,11 @@ If your repository uses `main`, the cycle is:
 1. Commit code.
 2. Push to GitHub.
 3. GitHub builds the site.
-4. Cloudflare serves it instantly (no manual clear-cache needed thanks to smart caching).
+4. Cloudflare serves it; cached assets may need a purge (see the troubleshooting guide).
 
 ## 8. Useful Extras
 
 - **Custom 404/redirects**: create a `404.html` or `_redirects` file (static site generator dependent).
 - **Analytics**: enable Cloudflare Web Analytics (zero code) under **Analytics → Web Analytics**.
-- **Webhooks**: if you want Terraform to run automatically, add a GitHub Actions workflow in the PRO version.
 
 ---
-
-You now have an automated pipeline from GitHub commit to globally cached site under your own domain. 🎉

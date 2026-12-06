@@ -1,28 +1,32 @@
-variable "cloudflare_api_token" {
-  description = "Cloudflare API token"
-  type        = string
-  sensitive   = true
-}
-
 variable "domain" {
   description = "Apex domain managed in Cloudflare"
   type        = string
 }
 
 variable "dns_records" {
-  description = "DNS records to manage"
+  description = "DNS records to manage; see the module's dns_records variable for the content/data rules"
   type = map(object({
-    name    = string
+    name    = optional(string)
     type    = string
-    content = string
-    proxied = optional(bool, false)
-    ttl     = optional(number, 1)
-    comment = optional(string)
+    content = optional(string)
+    data = optional(object({
+      flags    = optional(number)
+      tag      = optional(string)
+      value    = optional(string)
+      priority = optional(number)
+      weight   = optional(number)
+      port     = optional(number)
+      target   = optional(string)
+    }))
+    proxied  = optional(bool, false)
+    ttl      = optional(number, 1)
+    priority = optional(number)
+    comment  = optional(string)
   }))
 }
 
 variable "zone_settings" {
-  description = "Zone settings"
+  description = "Zone setting overrides and the optional security_header (HSTS, nosniff)"
   type = object({
     always_use_https         = optional(string)
     automatic_https_rewrites = optional(string)
@@ -43,4 +47,5 @@ variable "zone_settings" {
       nosniff            = optional(bool)
     }))
   })
+  default = null
 }

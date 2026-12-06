@@ -1,20 +1,20 @@
 output "zone_id" {
-  description = "Cloudflare Zone ID"
+  description = "Cloudflare zone ID"
   value       = local.zone_id
 }
 
 output "zone_name" {
-  description = "Zone name"
-  value       = data.cloudflare_zone.main.name
+  description = "Zone name: from the zone lookup, or var.domain when zone_id_override is set"
+  value       = var.zone_id_override == null ? data.cloudflare_zone.main[0].name : var.domain
 }
 
 output "nameservers" {
-  description = "Cloudflare nameservers for this zone"
-  value       = data.cloudflare_zone.main.name_servers
+  description = "Cloudflare nameservers for the zone; null when zone_id_override is set (no lookup is made)"
+  value       = var.zone_id_override == null ? data.cloudflare_zone.main[0].name_servers : null
 }
 
 output "dns_records_created" {
-  description = "List of DNS records created"
+  description = "Map of record key to \"name (type)\" for every managed DNS record"
   value       = { for k, v in cloudflare_dns_record.this : k => "${v.name} (${v.type})" }
 }
 
@@ -24,11 +24,11 @@ output "dnssec_status" {
 }
 
 output "dnssec_ds_records" {
-  description = "DS records for DNSSEC (add to domain registrar)"
+  description = "DS record for DNSSEC (add it at the domain registrar)"
   value       = cloudflare_zone_dnssec.this.ds
 }
 
 output "site_url" {
-  description = "Your site URL"
+  description = "HTTPS URL of the apex domain"
   value       = "https://${var.domain}"
 }
